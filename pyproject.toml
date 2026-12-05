@@ -12,7 +12,7 @@ requires-python = ">=3.10"
 dependencies = ["PyYAML>=6"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "hypothesis>=6", "ruff>=0.6"]
+dev = ["pytest>=8", "hypothesis>=6", "ruff>=0.6", "mutmut>=3.3"]
 
 [project.scripts]
 blast = "blast_radius.cli:main"
@@ -29,3 +29,11 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.mutmut]
+# Standard mutation testing alongside scripts/mutation_check.py's hand-picked bugs.
+paths_to_mutate = ["src/blast_radius/"]
+# The CLI and renderers are mostly help text and output formatting; their behaviour is
+# covered by the CLI tests, but pinning every string would make the tests brittle.
+do_not_mutate = ["src/blast_radius/cli.py", "src/blast_radius/render.py"]
+also_copy = ["examples"]

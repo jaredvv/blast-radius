@@ -164,4 +164,5 @@ def worst_pairs(topo: Topology, candidates: list[str], top: int = 10) -> list[tu
         extra = joint - solo[a] - solo[b]
         if extra:
             scored.append(((a, b), sum(topo.nodes[n].weight for n in extra)))
-    return sorted(scored, key=lambda x: (-x[1], x[0]))[:top]
+    # scored is already in name order and sorted() is stable, so ties stay alphabetical
+    return sorted(scored, key=lambda x: -x[1])[:top]

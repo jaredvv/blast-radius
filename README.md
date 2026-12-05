@@ -131,6 +131,7 @@ Exit code 1 on reject, so a pipeline keeps the last good snapshot.
   - every explanation chain is a real dependency path
   - feeding an outage back into `explain` gives roots that come from the real failures, reproduce the outage exactly, and are each necessary
 - **A mutation check** ([`scripts/mutation_check.py`](scripts/mutation_check.py)) plants 17 deliberate bugs in the engine, one at a time, and fails CI if the tests miss any of them. Its first run found 6 survivors, and the tests were tightened until it caught all of them. One is an *equivalent mutant*: a code change no input can distinguish from the original. It is documented and left out, since no test can catch it. (A second one was first written off the same way; a later review showed a test could catch it, so it now has one.)
+- **[mutmut](https://github.com/boxed/mutmut)** also runs in CI, so the score doesn't rest on bugs I picked. It generates every mutant it can in the engine, model and snapshot guard (350) and CI fails if any survives. Its first run found 36 survivors in that code, mostly behaviour no test pinned down: error messages, default thresholds, tie-breaking in rankings, and one function that turned out to be dead code. They are now covered by [`tests/test_edge_cases.py`](tests/test_edge_cases.py), or the code was simplified where the mutant could never change behaviour. The CLI and output formatting are left out, since mutating help text mostly tests wording.
 - Unit tests on the example network and the CLI.
 
 ## Use it

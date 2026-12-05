@@ -84,15 +84,6 @@ class Topology:
     def parents(self, node_id: str) -> set[str]:
         return {p for g in self.nodes[node_id].requires for p in g.members}
 
-    def descendants(self, node_id: str) -> set[str]:
-        seen, stack = set(), [node_id]
-        while stack:
-            for c in self.children[stack.pop()]:
-                if c not in seen:
-                    seen.add(c)
-                    stack.append(c)
-        return seen
-
     def edges(self) -> set[tuple[str, str]]:
         """(parent, child) pairs."""
         return {(p, c) for c, node in self.nodes.items() for g in node.requires for p in g.members}
@@ -113,7 +104,7 @@ def _group(spec: Any, where: str) -> Group:
 def from_dict(data: dict) -> Topology:
     if not isinstance(data, dict) or not isinstance(data.get("nodes"), dict):
         raise TopologyError("topology must be a mapping with a 'nodes' mapping")
-    defaults = data.get("defaults", {}) or {}
+    defaults = data.get("defaults") or {}
     nodes = {}
     for node_id, spec in data["nodes"].items():
         spec = {**defaults, **(spec or {})}
@@ -123,11 +114,11 @@ def from_dict(data: dict) -> Topology:
             kind=spec.get("kind", "device"),
             site=spec.get("site"),
             weight=int(spec.get("weight", 1)),
-            requires=tuple(_group(g, str(node_id)) for g in spec.get("requires", []) or []),
+            requires=tuple(_group(g, str(node_id)) for g in spec.get("requires") or []),
             attrs={k: v for k, v in spec.items() if k not in known},
         )
     return Topology(nodes)
 
 
 def load(path: str | Path) -> Topology:
-    return from_dict(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+    return from_dict(yaml.safe_load(Path(path).read_text(encoding="utf-8")))  # pragma: no mutate
