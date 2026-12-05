@@ -1,0 +1,9 @@
+# The fabric from https://github.com/jaredvv/gnmi-telemetry-lab.
+# One spine, so the spine is a single point of failure for everything.
+nodes:
+  spine1:  {kind: switch}
+  leaf1:   {kind: switch, requires: [spine1]}
+  leaf2:   {kind: switch, requires: [spine1]}
+  client1: {kind: host, requires: [leaf1]}
+  client2: {kind: host, requires: [leaf2]}
+  client1-to-client2: {kind: service, weight: 10, requires: [client1, client2]}
