@@ -55,6 +55,14 @@ def test_last_path_is_flagged():
     assert set(r.degraded) == {"x", "y"}
 
 
+def test_reason_is_the_first_group_lost():
+    # z loses both of its groups; the explanation names the first, in declared order
+    t = topo({"a": {}, "b": {}, "z": {"requires": ["a", "b"]}})
+    r = impact(t, ["a", "b"])
+    assert r.reasons["z"].members == ("a",)
+    assert r.chain("z") == ["a", "z"]
+
+
 def test_unknown_failed_node_is_an_error(hybrid):
     with pytest.raises(KeyError, match="nope"):
         impact(hybrid, ["nope"])
@@ -71,7 +79,7 @@ def test_branch_firewall_takes_out_the_branch_but_not_its_lan(hybrid):
 
 def test_one_hub_power_feed_is_survivable(hybrid):
     r = impact(hybrid, ["hub-power-a"])
-    assert "hub-robots" not in r.down
+    assert "hub-pos-terminals" not in r.down
     assert {"hub-fw", "hub-spine-2", "hub-wlc-1"} <= r.single_path
 
 

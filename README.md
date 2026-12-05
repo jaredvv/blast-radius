@@ -117,7 +117,7 @@ Topology is usually rebuilt from inventory and controllers on a schedule. A bad 
 $ blast diff examples/hybrid.yml candidate.yml --max-removed 10 --protect firewall
 +0 -7 ~3 nodes, +0 -19 dependencies
   removed: br1-access-1, br1-access-2, hub-access-1, hub-access-2, hub-access-3, hub-aps-floor, hub-aps-office
-  changed: br1-aps, hub-office-users, hub-robots
+  changed: br1-aps, hub-office-users, hub-pos-terminals
 REJECT: 7 of 39 nodes removed (18% > 10%); 19 of 71 dependencies removed (27% > 15%)
 ```
 
@@ -130,7 +130,7 @@ Exit code 1 on reject, so a pipeline keeps the last good snapshot.
   - more failures never bring a node back up
   - every explanation chain is a real dependency path
   - feeding an outage back into `explain` gives roots that come from the real failures, reproduce the outage exactly, and are each necessary
-- **A mutation check** ([`scripts/mutation_check.py`](scripts/mutation_check.py)) plants 16 deliberate bugs in the engine, one at a time, and fails CI if the tests miss any of them. Its first run found 6 survivors, and the tests were tightened until it caught all of them. Two were *equivalent mutants*: code changes no input can distinguish from the original. Those are documented and left out, since no test can catch them.
+- **A mutation check** ([`scripts/mutation_check.py`](scripts/mutation_check.py)) plants 17 deliberate bugs in the engine, one at a time, and fails CI if the tests miss any of them. Its first run found 6 survivors, and the tests were tightened until it caught all of them. One is an *equivalent mutant*: a code change no input can distinguish from the original. It is documented and left out, since no test can catch it. (A second one was first written off the same way; a later review showed a test could catch it, so it now has one.)
 - Unit tests on the example network and the CLI.
 
 ## Use it

@@ -16,15 +16,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "blast_radius"
+NL = "\n"
 
 # (file, original snippet, mutated snippet, what the bug means)
 MUTANTS = [
     ("engine.py", "if alive == 0:", "if alive <= 1:", "a node with one surviving path counted as down"),
     ("engine.py", "if alive == 0:", "if alive < 0:", "nothing ever propagates"),
     ("engine.py", "if alive < len(group.members):", "if alive <= len(group.members):", "every node reported degraded"),
-    # Not listed: removing the `break` after a node goes down, and dropping the
-    # `g.redundant` check in single_path. Both are equivalent mutants (no input
-    # can tell them apart from the real code), so no test could kill them.
+    (
+        "engine.py",
+        "reasons[node_id] = group" + NL + "                break" + NL,
+        "reasons[node_id] = group" + NL,
+        "reason names the last group lost, not the first",
+    ),
+    # Not listed: dropping the `g.redundant` check in single_path. It is an
+    # equivalent mutant: a one-member group can never be degraded (alive < 1
+    # means down), so no input can tell it apart from the real code.
     ("engine.py", "degraded.pop(node_id, None)", "pass", "down nodes also listed as degraded"),
     ("engine.py", "node_id not in current.down", "True", "every observed node becomes a root"),
     ("engine.py", "current = impact(topo, roots)", "pass", "roots don't explain later nodes"),
@@ -72,16 +79,16 @@ def main() -> int:
     survivors = []
     for filename, original, mutated, meaning in MUTANTS:
         path = SRC / filename
-        source = path.read_text()
-        if source.count(original) != 1:
+        source = path.read_bytes()  # bytes: keep line endings exactly as they are
+        if source.count(original.encode()) != 1:
             print(f"SKIP  {filename}: snippet not found exactly once: {original!r}")
             survivors.append(meaning)
             continue
-        path.write_text(source.replace(original, mutated))
+        path.write_bytes(source.replace(original.encode(), mutated.encode()))
         try:
             killed = not run_tests()
         finally:
-            path.write_text(source)
+            path.write_bytes(source)
         print(f"{'KILLED' if killed else 'SURVIVED':8}  {filename}: {meaning}")
         if not killed:
             survivors.append(meaning)
