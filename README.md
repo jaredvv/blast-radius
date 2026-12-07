@@ -42,9 +42,11 @@ Down:
   hub-spine-1 [hub]  (switch)  via hub-power-a -> hub-spine-1
 
 Still up, redundancy reduced:
+  hub-access-1: 1/2 of [hub-spine-1, hub-spine-2]  <- LAST PATH
+  hub-access-2: 1/2 of [hub-spine-1, hub-spine-2]  <- LAST PATH
+  hub-access-3: 1/2 of [hub-spine-1, hub-spine-2]  <- LAST PATH
   hub-cloud-path: 2/3 of [hub-dx-1, hub-dx-2, hub-vpn]
   hub-fw: 1/2 of [hub-fw-a, hub-fw-b]  <- LAST PATH
-  hub-wlc-1: 1/2 of [hub-spine-1, hub-spine-2]  <- LAST PATH
   ...
 ```
 
@@ -59,22 +61,27 @@ $ blast explain examples/hybrid.yml --down br1-fw,br1-vpn,br1-aps,br1-users,hub-
 
 It also works the other way: anything the roots *should* have taken down but nobody reported shows up as **predicted but not reported**, which means missing alerts, a monitoring gap, or a stale dependency in the model.
 
-**A hidden dependency.** Branch access points join the hub's wireless controllers over the VPN, so the hub controller pair protects branch users too:
+**A hidden dependency.** Branch access points join the hub's wireless controllers over the VPN, so the hub controller pair protects branch users too (`shared` lists the groups heaviest first):
 
 ```console
 $ blast shared examples/hybrid.yml
+[hub-border-1, hub-border-2] protects 21 node(s), weight 200
+  ...
+[hub-spine-1, hub-spine-2] protects 13 node(s), weight 192
+  ...
 [hub-wlc-1, hub-wlc-2] protects 6 node(s), weight 185
-  if they share a fate (conduit, power, upstream): br1-aps, br1-users, hub-aps-floor, ...
+  if they share a fate (conduit, power, upstream): br1-aps, br1-users, hub-aps-floor, hub-aps-office, hub-office-users, hub-pos-terminals
+...
 ```
 
-**N-2.** Each hub power feed is survivable on its own; both together is the worst pair in the network:
+**N-2.** Each hub power feed is survivable on its own; both together is the worst power or circuit pair (across every kind, only losing both hub border routers is worse, at 200):
 
 ```console
 $ blast pairs examples/hybrid.yml --kind power --kind circuit
 hub-power-a + hub-power-b: extra weight 196 lost beyond either failing alone
 ```
 
-**Diagrams.** `blast render` writes Mermaid (failed, down, degraded):
+**Diagrams.** `blast render` writes Mermaid (failed, down, degraded). This is `blast render examples/hybrid.yml --fail br1-fw`:
 
 ```mermaid
 flowchart TD
@@ -105,6 +112,7 @@ flowchart TD
   br1_aps --> br1_users
   classDef failed fill:#7f1d1d,color:#fff,stroke:#450a0a
   classDef down fill:#fecaca,stroke:#b91c1c,color:#450a0a
+  classDef degraded fill:#fef3c7,stroke:#b45309,color:#451a03
   class br1_fw failed
   class br1_aps,br1_users,br1_vpn down
 ```
@@ -121,7 +129,7 @@ $ blast diff examples/hybrid.yml candidate.yml --max-removed 10 --protect firewa
 REJECT: 7 of 39 nodes removed (18% > 10%); 19 of 71 dependencies removed (27% > 15%)
 ```
 
-Exit code 1 on reject, so a pipeline keeps the last good snapshot.
+Exit code 1 on reject, so a pipeline keeps the last good snapshot. Every command exits 2 on bad input (an unreadable file, invalid YAML, a duplicate key, an unknown or repeated reference, a dependency cycle) with a one-line `blast: ...` message, so a broken snapshot is never mistaken for a rejected one.
 
 ## How it's tested
 
@@ -131,7 +139,7 @@ Exit code 1 on reject, so a pipeline keeps the last good snapshot.
   - every explanation chain is a real dependency path
   - feeding an outage back into `explain` gives roots that come from the real failures, reproduce the outage exactly, and are each necessary
 - **A mutation check** ([`scripts/mutation_check.py`](scripts/mutation_check.py)) plants 17 deliberate bugs in the engine, one at a time, and fails CI if the tests miss any of them. Its first run found 6 survivors, and the tests were tightened until it caught all of them. One is an *equivalent mutant*: a code change no input can distinguish from the original. It is documented and left out, since no test can catch it. (A second one was first written off the same way; a later review showed a test could catch it, so it now has one.)
-- **[mutmut](https://github.com/boxed/mutmut)** also runs in CI, so the score doesn't rest on bugs I picked. It generates every mutant it can in the engine, model and snapshot guard (350) and CI fails if any survives. Its first run found 36 survivors in that code, mostly behaviour no test pinned down: error messages, default thresholds, tie-breaking in rankings, and one function that turned out to be dead code. They are now covered by [`tests/test_edge_cases.py`](tests/test_edge_cases.py), or the code was simplified where the mutant could never change behaviour. The CLI and output formatting are left out, since mutating help text mostly tests wording.
+- **[mutmut](https://github.com/boxed/mutmut)** also runs in CI, so the score doesn't rest on bugs I picked. It generates every mutant it can in the engine, model and snapshot guard (386) and CI fails if any survives. A mutant that makes the tests time out counts as caught: one turns the explanation-chain walk into an endless loop, which the tests notice by never finishing. Its first run found 36 survivors in that code, mostly behaviour no test pinned down: error messages, default thresholds, tie-breaking in rankings, and one function that turned out to be dead code. They are now covered by [`tests/test_edge_cases.py`](tests/test_edge_cases.py), or the code was simplified where the mutant could never change behaviour. The CLI and output formatting are left out, since mutating help text mostly tests wording.
 - Unit tests on the example network and the CLI.
 
 ## Use it
@@ -146,7 +154,7 @@ blast impact topology.yml X --format json      # for other tools
 
 The engine is a small library (`from blast_radius import load, impact, explain`) with one runtime dependency (PyYAML). Building the topology YAML from a source of truth (NetBox cables and device roles, controller topology, cloud transit-gateway attachments) is a separate step. The model is deliberately simple so any of those can feed it.
 
-Related: [gnmi-telemetry-lab](https://github.com/jaredvv/gnmi-telemetry-lab) (its fabric is [`examples/telemetry-lab.yml`](examples/telemetry-lab.yml)) and [alarm-to-ticket](https://github.com/jaredvv/alarm-to-ticket), where `explain` is the natural next step: one ticket per root cause instead of one per alert.
+Related: [gnmi-telemetry-lab](https://github.com/jaredvv/gnmi-telemetry-lab) (its two-spine EVPN-VXLAN fabric is [`examples/telemetry-lab.yml`](examples/telemetry-lab.yml): no single spine is a SPOF, each leaf is for its hosts) and [alarm-to-ticket](https://github.com/jaredvv/alarm-to-ticket), where `explain` is the natural next step: one ticket per root cause instead of one per alert.
 
 ## License
 

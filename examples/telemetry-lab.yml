@@ -1,9 +1,18 @@
-# The fabric from https://github.com/jaredvv/gnmi-telemetry-lab.
-# One spine, so the spine is a single point of failure for everything.
+# The fabric from https://github.com/jaredvv/gnmi-telemetry-lab: two spines,
+# each linked to both leaves, so losing either spine costs nothing; only both
+# together cut the leaves off. Each leaf is still a single point of failure
+# for the hosts behind it.
+#
+# client1/client2 are routed (a /24 per leaf); host1/host2 share one layer-2
+# segment (mac-vrf-10) stretched between the leaves by EVPN-VXLAN.
 nodes:
   spine1:  {kind: switch}
-  leaf1:   {kind: switch, requires: [spine1]}
-  leaf2:   {kind: switch, requires: [spine1]}
+  spine2:  {kind: switch}
+  leaf1:   {kind: switch, requires: [{any: [spine1, spine2]}]}
+  leaf2:   {kind: switch, requires: [{any: [spine1, spine2]}]}
   client1: {kind: host, requires: [leaf1]}
   client2: {kind: host, requires: [leaf2]}
+  host1:   {kind: host, requires: [leaf1]}
+  host2:   {kind: host, requires: [leaf2]}
   client1-to-client2: {kind: service, weight: 10, requires: [client1, client2]}
+  host1-to-host2:     {kind: service, weight: 10, requires: [host1, host2]}  # layer 2 over VXLAN

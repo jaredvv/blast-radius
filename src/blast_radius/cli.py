@@ -1,18 +1,23 @@
 """blast: what breaks if this fails?
 
-blast impact  topology.yml hub-dx-1 hub-vpn-1     # what goes down, what loses redundancy
+blast impact  topology.yml hub-dx-1 hub-vpn       # what goes down, what loses redundancy
 blast explain topology.yml --down a,b,c,d          # collapse many down nodes into root causes
 blast spof    topology.yml                         # single points of failure, worst first
 blast shared  topology.yml                         # what each redundant group protects
 blast pairs   topology.yml --kind circuit          # N-2: pairs worse together than apart
 blast diff    old.yml new.yml --max-removed 10     # snapshot delta guard (exit 1 = reject)
 blast render  topology.yml --fail X > graph.mmd    # Mermaid diagram of the impact
+
+Exit codes: 0 ok, 1 `diff` rejected the new snapshot, 2 bad input (unreadable or
+malformed topology, unknown node, bad arguments).
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+
+import yaml
 
 from . import __version__, render
 from .diff import diff, guard
@@ -70,9 +75,13 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         return _run(args)
-    except (TopologyError, KeyError, FileNotFoundError) as err:
+    except KeyError as err:  # str() of a KeyError would quote the message
+        print(f"blast: {err.args[0]}", file=sys.stderr)
+    except yaml.YAMLError as err:  # multi-line, with the file, line and column; keep it on one line
+        print(f"blast: invalid YAML: {' '.join(line.strip() for line in str(err).splitlines())}", file=sys.stderr)
+    except (TopologyError, OSError) as err:
         print(f"blast: {err}", file=sys.stderr)
-        return 2
+    return 2
 
 
 def _run(args: argparse.Namespace) -> int:

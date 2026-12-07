@@ -83,7 +83,7 @@ def test_one_hub_power_feed_is_survivable(hybrid):
     assert {"hub-fw", "hub-spine-2", "hub-wlc-1"} <= r.single_path
 
 
-def test_both_power_feeds_is_the_worst_pair(hybrid):
+def test_both_power_feeds_is_the_worst_power_or_circuit_pair(hybrid):
     candidates = [n for n, node in hybrid.nodes.items() if node.kind in {"power", "circuit"}]
     (pair, weight), *_ = worst_pairs(hybrid, candidates)
     assert pair == ("hub-power-a", "hub-power-b")

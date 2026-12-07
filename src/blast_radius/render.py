@@ -9,8 +9,27 @@ from .engine import Explanation, Impact, Ranked, SharedFate
 from .model import Topology
 
 
-def _mid(node_id: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_]", "_", node_id)
+def _mermaid_ids(node_ids: list[str]) -> dict[str, str]:
+    """A unique Mermaid id per node: the node id with unsafe characters made `_`.
+
+    Ids that are already safe keep themselves. If two others clean up to the same
+    id (`a-b` and `a.b`, or `a-b` next to a real `a_b`), they get `_2`, `_3`, ...
+    in name order, so the output is the same on every run.
+    """
+    ids = {n: n for n in node_ids if re.fullmatch(r"[A-Za-z0-9_]+", n)}
+    used = set(ids.values())
+    for n in sorted(set(node_ids) - ids.keys()):
+        base = re.sub(r"[^A-Za-z0-9_]", "_", n)
+        mid, i = base, 2
+        while mid in used:
+            mid, i = f"{base}_{i}", i + 1
+        ids[n] = mid
+        used.add(mid)
+    return ids
+
+
+def _label(text: str) -> str:
+    return text.replace('"', "#quot;")
 
 
 def mermaid(topo: Topology, result: Impact | None = None, only_affected: bool = True) -> str:
@@ -21,11 +40,12 @@ def mermaid(topo: Topology, result: Impact | None = None, only_affected: bool = 
     else:
         keep = set(topo.nodes)
 
+    mid = _mermaid_ids(list(topo.nodes))  # from every node, so ids don't depend on what is drawn
     lines = ["flowchart TD"]
     for n in topo.order:
         if n in keep:
             node = topo.nodes[n]
-            lines.append(f'  {_mid(n)}["{n}<br/><small>{node.kind}</small>"]')
+            lines.append(f'  {mid[n]}["{_label(n)}<br/><small>{_label(str(node.kind))}</small>"]')
     for n in topo.order:
         if n not in keep:
             continue
@@ -33,7 +53,7 @@ def mermaid(topo: Topology, result: Impact | None = None, only_affected: bool = 
             arrow = "-.->" if group.redundant else "-->"
             for p in group.members:
                 if p in keep:
-                    lines.append(f"  {_mid(p)} {arrow} {_mid(n)}")
+                    lines.append(f"  {mid[p]} {arrow} {mid[n]}")
     if result:
         lines += [
             "  classDef failed fill:#7f1d1d,color:#fff,stroke:#450a0a",
@@ -41,7 +61,7 @@ def mermaid(topo: Topology, result: Impact | None = None, only_affected: bool = 
             "  classDef degraded fill:#fef3c7,stroke:#b45309,color:#451a03",
         ]
         for cls, members in (("failed", result.failed), ("down", result.collateral), ("degraded", result.degraded)):
-            ids = [_mid(n) for n in sorted(members) if n in keep]
+            ids = [mid[n] for n in sorted(members) if n in keep]
             if ids:
                 lines.append(f"  class {','.join(ids)} {cls}")
     return "\n".join(lines)

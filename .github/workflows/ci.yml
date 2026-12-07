@@ -32,5 +32,9 @@ jobs:
       - run: pip install -e ".[dev]"
       - name: Every planted bug must be caught by the tests
         run: python scripts/mutation_check.py
-      - name: mutmut (standard mutation testing) must catch every mutant
-        run: mutmut run --max-children 4 > /dev/null && python scripts/mutmut_gate.py
+      - name: mutmut (standard mutation testing)
+        run: mutmut run --max-children 4 > mutmut.log 2>&1
+      - if: always()
+        run: tail -c 4000 mutmut.log || true
+      - name: every mutant must be caught
+        run: python scripts/mutmut_gate.py

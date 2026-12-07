@@ -6,7 +6,9 @@ import yaml
 
 from blast_radius.cli import main
 from blast_radius.diff import diff, guard
-from blast_radius.model import from_dict
+from blast_radius.engine import impact
+from blast_radius.model import from_dict, load
+from blast_radius.render import mermaid
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 HYBRID = str(EXAMPLES / "hybrid.yml")
@@ -43,11 +45,61 @@ def test_render_mermaid_marks_states(capsys):
     assert "class br1_aps,br1_users,br1_vpn down" in out
 
 
+def test_render_ids_are_unique_when_names_clean_up_the_same():
+    t = from_dict({"nodes": {"a-b": {}, "a.b": {}, "a_b": {}, "a_b_2": {}, "c": {"requires": ["a-b", "a.b", "a_b"]}}})
+    out = mermaid(t, only_affected=False)
+    # names that are already valid ids keep them; the rest get a suffix in name order, skipping taken ids
+    assert '  a_b["a_b<br/><small>device</small>"]' in out
+    assert '  a_b_3["a-b<br/><small>device</small>"]' in out
+    assert '  a_b_4["a.b<br/><small>device</small>"]' in out
+    assert {"  a_b_3 --> c", "  a_b_4 --> c", "  a_b --> c"} <= set(out.splitlines())
+
+
+def test_render_escapes_quotes_in_labels():
+    t = from_dict({"nodes": {'rack "A"': {"kind": 'say "hi"'}}})
+    assert 'rack__A_["rack #quot;A#quot;<br/><small>say #quot;hi#quot;</small>"]' in mermaid(t, only_affected=False)
+
+
+def test_render_ids_do_not_depend_on_what_is_drawn():
+    t = from_dict({"nodes": {"a-b": {}, "a_b": {"requires": ["a-b"]}, "x": {}}})
+    out = mermaid(t, impact(t, ["a-b"]))
+    assert "class a_b_2 failed" in out and "class a_b down" in out
+
+
 def test_errors_exit_2(capsys, tmp_path):
     bad = tmp_path / "bad.yml"
     bad.write_text("nodes: {a: {requires: [b]}}")
     assert main(["spof", str(bad)]) == 2
     assert main(["impact", HYBRID, "nope"]) == 2
+
+
+@pytest.mark.parametrize(
+    "text,message",
+    [
+        ("nodes:\n  a: hello\n", "a: node must be a mapping"),
+        ("nodes:\n  a: {weight: abc}\n", "a: weight must be a whole number, got 'abc'"),
+        ("nodes:\n  a: {}\n  b: {requires: {any: [a]}}\n", "b: requires must be a list"),
+        ("nodes:\n  a: {}\n  b: {requires: [{any: [a, a]}]}\n", "b: 'a' listed twice in one requirement"),
+        ("nodes:\n  a: {}\n  a: {kind: fw}\n", "invalid YAML: duplicate key 'a' in "),
+        ("nodes: {a: [}\n", "invalid YAML: "),
+    ],
+)
+def test_malformed_input_is_a_one_line_error_not_a_traceback(capsys, tmp_path, text, message):
+    bad = tmp_path / "bad.yml"
+    bad.write_text(text)
+    assert main(["spof", str(bad)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith(f"blast: {message}") and err.count("\n") == 1
+
+
+def test_unknown_node_message_is_not_quoted(capsys):
+    assert main(["impact", HYBRID, "zz"]) == 2
+    assert capsys.readouterr().err == "blast: unknown node(s): zz\n"
+
+
+def test_missing_file_exits_2(capsys, tmp_path):
+    assert main(["spof", str(tmp_path / "nope.yml")]) == 2
+    assert capsys.readouterr().err.startswith("blast: [Errno 2]")
 
 
 # ------------------------------------------------------------- diff guard
@@ -120,3 +172,15 @@ def test_changed_requirements_are_detected():
 @pytest.mark.parametrize("path", sorted(EXAMPLES.glob("*.yml")))
 def test_examples_load(path, capsys):
     assert main(["spof", str(path)]) == 0
+
+
+def test_telemetry_lab_example_matches_the_lab_fabric():
+    """Two spines, each linked to both leaves (gnmi-telemetry-lab's topology.clab.yml)."""
+    t = load(EXAMPLES / "telemetry-lab.yml")
+    for spine in ("spine1", "spine2"):
+        one = impact(t, [spine])
+        assert one.collateral == set()  # no single spine is a SPOF...
+        assert one.single_path == {"leaf1", "leaf2"}  # ...but each leaf is down to its last spine
+    both = impact(t, ["spine1", "spine2"]).collateral
+    assert {"leaf1", "leaf2", "host1", "host2", "client1", "client2", "host1-to-host2"} <= both
+    assert impact(t, ["leaf1"]).collateral == {"client1", "host1", "client1-to-client2", "host1-to-host2"}

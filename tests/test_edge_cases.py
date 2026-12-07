@@ -1,11 +1,14 @@
 """Edge cases found by mutmut: behaviour the main tests didn't pin down."""
 
+import re
+
 import pytest
+import yaml
 
 from blast_radius import explain, impact, shared_fate, single_points_of_failure
 from blast_radius.diff import guard
 from blast_radius.engine import worst_pairs
-from blast_radius.model import TopologyError, from_dict
+from blast_radius.model import TopologyError, from_dict, load
 
 
 def topo(nodes: dict, **extra):
@@ -43,6 +46,78 @@ def test_unknown_fields_are_kept_as_attrs_and_known_ones_are_not():
 def test_bad_requirement_names_the_node():
     with pytest.raises(TopologyError, match="^b: requirement must be"):
         topo({"a": {}, "b": {"requires": [{"all": ["a"]}]}})
+
+
+def test_a_member_repeated_in_one_requirement_is_rejected():
+    # counted twice it would look like a second path: c would never be flagged LAST PATH
+    with pytest.raises(TopologyError, match="^c: 'a' listed twice in one requirement$"):
+        topo({"a": {}, "b": {}, "c": {"requires": [{"any": ["a", "a", "b"]}]}})
+
+
+def test_the_same_parent_in_two_requirements_is_allowed():
+    t = topo({"a": {}, "b": {}, "c": {"requires": ["a", {"any": ["a", "b"]}]}})
+    assert [g.members for g in t.nodes["c"].requires] == [("a",), ("a", "b")]
+
+
+def test_a_node_spec_must_be_a_mapping():
+    expected = "a: node must be a mapping (kind, site, weight, requires), got 'hello'"
+    with pytest.raises(TopologyError, match=f"^{re.escape(expected)}$"):
+        topo({"a": "hello"})
+
+
+def test_defaults_must_be_a_mapping():
+    with pytest.raises(TopologyError, match=r"^defaults must be a mapping, got \['x'\]$"):
+        topo({"a": {}}, defaults=["x"])
+
+
+@pytest.mark.parametrize("weight", ["abc", None, [1]])
+def test_weight_must_be_a_whole_number(weight):
+    with pytest.raises(TopologyError, match=f"^{re.escape(f'a: weight must be a whole number, got {weight!r}')}$"):
+        topo({"a": {"weight": weight}})
+
+
+def test_weight_given_as_a_numeric_string_is_accepted():
+    assert topo({"a": {"weight": "7"}}).nodes["a"].weight == 7
+
+
+@pytest.mark.parametrize("requires", [{"any": ["a"]}, "a"])
+def test_requires_must_be_a_list(requires):
+    # a mapping used to be read as its keys: "requires unknown node 'any'"
+    expected = f"b: requires must be a list, e.g. [a, {{any: [b, c]}}], got {requires!r}"
+    with pytest.raises(TopologyError, match=f"^{re.escape(expected)}$"):
+        topo({"a": {}, "b": {"requires": requires}})
+
+
+def _write(tmp_path, text: str) -> str:
+    path = tmp_path / "t.yml"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    "text,key",
+    [
+        ("nodes:\n  a: {}\n  b: {}\n  a: {kind: fw}\n", "a"),  # a node defined twice
+        ("nodes:\n  a: {kind: fw, kind: router}\n", "kind"),  # a field set twice
+    ],
+)
+def test_load_rejects_duplicate_keys(tmp_path, text, key):
+    with pytest.raises(yaml.YAMLError, match=f"duplicate key '{key}'"):
+        load(_write(tmp_path, text))
+
+
+def test_load_allows_merge_keys_to_be_overridden_but_not_repeated_keys_after_them(tmp_path):
+    base = "base: &b {kind: switch, site: hub}\nnodes:\n  a: {<<: *b, kind: router"
+    t = load(_write(tmp_path, base + "}\n"))
+    assert (t.nodes["a"].kind, t.nodes["a"].site) == ("router", "hub")
+    with pytest.raises(yaml.YAMLError, match="duplicate key 'kind'"):
+        load(_write(tmp_path, base + ", kind: fw}\n"))
+
+
+def test_load_builds_mappings_lazily_like_safe_load(tmp_path):
+    # a self-referencing alias only works if mappings are filled in after creation, as SafeLoader does
+    t = load(_write(tmp_path, "nodes:\n  a: &x {kind: fw, peer: *x}\n"))
+    assert t.nodes["a"].kind == "fw" and t.nodes["a"].attrs["peer"]["kind"] == "fw"
 
 
 def test_cycle_error_lists_only_the_nodes_in_the_cycle():

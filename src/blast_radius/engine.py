@@ -15,12 +15,6 @@ from itertools import combinations
 from .model import Group, Topology
 
 
-@dataclass(frozen=True)
-class LostGroup:
-    node: str
-    group: Group
-
-
 @dataclass
 class Impact:
     failed: frozenset[str]
